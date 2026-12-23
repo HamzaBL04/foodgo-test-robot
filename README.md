@@ -1,14 +1,14 @@
 # FoodGO test robot
 
 A browser agent that uses [FoodGO](../foodgo) like a real person and tells us whether it works.
-FoodGO is **read only** here: the robot runs it, never edits it.
+FoodGO is **read only** here: the robot runs it, never edits it (every run checks `git status` in the FoodGO folder before and after).
 
 ## The rules
 
-- **Success is decided by the FoodGO database**, never by what the agent says.
-- Every run has a **step limit, a time limit and a cost limit**.
+- **Success is decided by the FoodGO database**, never by what the agent says. The agent's own claim is saved, but only for comparison.
+- Every run has a **step limit, a time limit and a cost limit** (see `.env.example`).
 - Every run saves its steps, screenshots, time and cost in `runs/<run id>/`.
-- Some goals are **impossible on purpose** (for example ordering from Kram Snack after 10:30). For those, the right result is that the agent says it cannot be done, and the database shows no new order.
+- Some goals are **impossible on purpose** (for example ordering from Kram Snack after 10:30). For those, the right result is that the agent says it cannot be done, and the database shows no new order. *(Not built yet: step 1 has one goal.)*
 - The browser may only open `http://localhost:3001`.
 
 ## Setup (Windows)
@@ -18,7 +18,7 @@ Needs Python 3.11+, Node 22.14+ and Chrome.
 ```powershell
 python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
-copy .env.example .env      # then open .env and put your Google Gemini key in it
+copy .env.example .env      # then open .env yourself and put your Google Gemini key in it
 cd ..\foodgo
 npm ci                      # not "npm install": keeps FoodGO's lockfile untouched
 ```
@@ -26,12 +26,27 @@ npm ci                      # not "npm install": keeps FoodGO's lockfile untouch
 ## Run
 
 ```powershell
-.venv\Scripts\python -m pytest              # judge tests (no AI, no key needed)
-.venv\Scripts\python -m robot order_dar_lella   # step 1 goal, needs the key
+.venv\Scripts\python -m pytest                  # judge tests, no AI; the live test skips without a key
+.venv\Scripts\python -m robot order_dar_lella   # step 1 goal, needs the key, costs a few cents
 ```
+
+Each run: stop FoodGO, `npm run seed`, start FoodGO on port 3001 with the test database in `test-data/`, remember the orders that already exist, let the agent work, then check the database.
+
+Result of a run is `PASS`, `FAIL` or `SKIPPED` (for example no key yet, or Dar Lella is about to close at 23:30 Tunis time). `PASS` needs the database check to pass **and** no limit to be passed.
+
+## What a run saves (`runs/<run id>/`)
+
+| File | What it is |
+|---|---|
+| `run.json` | goal, limits, time, steps, tokens, cost, the database checks, what the agent claimed, final result |
+| `steps.jsonl` | one line per model step: what it said, what it did, what came back |
+| `screenshots/` | the screenshots the agent looked at |
+| `foodgo-server.log` | FoodGO's own log |
 
 ## Honest limits
 
-- The browser lock stops **page navigation** to anything but FoodGO. Images and background requests (for example map tiles) are not blocked.
-- The agent writes and runs small Python snippets to drive the browser, so run this only on a machine you trust.
-- Cost is checked after each model call and the run is stopped when the limit is passed, but the model call that crosses the limit is still paid for.
+- **Browser lock:** it blocks page navigation to anything but FoodGO (other sites, other ports, IP addresses, `file:` pages). Images and background requests (for example map tiles) are not filtered.
+- **Code the agent writes:** browser-use 1.0 drives the browser by writing small Python snippets and running them on this computer. Run the robot only on a machine and an account you are happy to let it use.
+- **Cost:** it is read after the run, not during it. The step limit and the time limit are what keep the cost small. A run that costs more than the cost limit is marked `FAIL`. If browser-use does not know the model's price, the cost is "unknown" and the run is marked `FAIL` until you give prices in `.env`.
+- **Time limit** covers the whole run, browser start and stop included.
+- **Screenshots** exist only when the agent chose to take them. A run with none is not a failure.

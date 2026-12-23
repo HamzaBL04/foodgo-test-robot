@@ -1,0 +1,24 @@
+"""Step 1, live: the real model drives a real browser. Costs money, so it is skipped without a key."""
+
+from datetime import datetime, timezone
+
+import pytest
+
+from robot.goals import ORDER_DAR_LELLA
+from robot.runner import run_goal
+from robot.settings import load_settings
+
+settings = load_settings()
+
+pytestmark = [
+    pytest.mark.live,
+    pytest.mark.skipif(not settings.has_api_key, reason="no GOOGLE_API_KEY in .env"),
+    pytest.mark.skipif(
+        ORDER_DAR_LELLA.skip_reason(datetime.now(timezone.utc)) is not None, reason="Dar Lella is (almost) closed"
+    ),
+]
+
+
+def test_yasmine_orders_one_dish_from_dar_lella_paying_cash():
+    report = run_goal(ORDER_DAR_LELLA, settings)
+    assert report.outcome == "PASS", f"{report.reasons} (see {report.run_dir})"
