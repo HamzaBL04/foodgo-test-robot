@@ -33,3 +33,10 @@ def test_test_database_lives_in_the_robot_repo():
 def test_task_names_only_the_local_site():
     task = ORDER_DAR_LELLA.task(load_settings())
     assert "http://localhost:3001" in task
+
+
+def test_task_asks_for_real_mouse_and_keyboard():
+    task = ORDER_DAR_LELLA.task(load_settings())
+    for helper in ("click_at_xy", "type_text", "press_key", "scroll"):
+        assert helper in task
+    assert "READING the page only" in task

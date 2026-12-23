@@ -16,6 +16,7 @@ from pathlib import Path
 
 from .foodgo_server import FoodGoServer, foodgo_is_untouched
 from .goals import Goal
+from .human_check import check_human_like, unknown
 from .oracle import Verdict, snapshot_order_ids
 from .recording import save_transcript
 from .settings import Settings
@@ -88,6 +89,8 @@ def run_goal(goal: Goal, settings: Settings) -> RunReport:
     }
 
     def finish(outcome: str, reasons: list[str]) -> RunReport:
+        if "human_like" not in data:
+            data.update(unknown("no recorded steps to check"))
         data.update(outcome=outcome, reasons=reasons, finished_at=datetime.now(timezone.utc).isoformat())
         (run_dir / "run.json").write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
         return RunReport(run_dir, outcome, reasons, data)
@@ -131,6 +134,8 @@ def run_goal(goal: Goal, settings: Settings) -> RunReport:
             cost_source=cost_source,
             **{"files": save_transcript(result.messages, run_dir)},
         )
+        # Real mouse and keyboard, or code? Recorded and printed only: it never adds a reason to fail.
+        data.update(check_human_like(result.messages))
         if result.status in ("max_steps", "timeout") or result.steps >= settings.max_steps:
             reasons.append(f"step or time limit reached (agent status: {result.status}, {result.steps} steps)")
         if result.status == "error":

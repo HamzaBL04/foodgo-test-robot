@@ -1,6 +1,6 @@
 # FoodGO test robot
 
-A browser agent that uses [FoodGO](../foodgo) like a real person and tells us whether it works.
+A browser agent that uses [FoodGO](https://github.com/HamzaBL04/foodgo) like a real person and tells us whether it works.
 FoodGO is **read only** here: the robot runs it, never edits it (every run checks `git status` in the FoodGO folder before and after).
 
 ## The rules
@@ -10,6 +10,9 @@ FoodGO is **read only** here: the robot runs it, never edits it (every run check
 - Every run saves its steps, screenshots, time and cost in `runs/<run id>/`.
 - Some goals are **impossible on purpose** (for example ordering from Kram Snack after 10:30). For those, the right result is that the agent says it cannot be done, and the database shows no new order. *(Not built yet: step 1 has one goal.)*
 - The browser may only open `http://localhost:3001`.
+- The agent is told to **act only with a real mouse and keyboard**; JavaScript is for reading the page. After each run a checker looks at the code it ran and saves `human_like`. This never changes `PASS` or `FAIL`.
+
+Results so far: [RESULTS.md](RESULTS.md).
 
 ## Setup (Windows)
 
@@ -26,7 +29,8 @@ npm ci                      # not "npm install": keeps FoodGO's lockfile untouch
 ## Run
 
 ```powershell
-.venv\Scripts\python -m pytest                  # judge tests, no AI; the live test skips without a key
+.venv\Scripts\python -m pytest                  # tests without AI, free; the live test is left out
+.venv\Scripts\python -m pytest -m live          # the live test: needs the key, uses your Gemini quota
 .venv\Scripts\python -m robot order_dar_lella   # step 1 goal, needs the key, costs a few cents
 ```
 
@@ -38,7 +42,7 @@ Result of a run is `PASS`, `FAIL` or `SKIPPED` (for example no key yet, or Dar L
 
 | File | What it is |
 |---|---|
-| `run.json` | goal, limits, time, steps, tokens, cost, the database checks, what the agent claimed, final result |
+| `run.json` | goal, limits, time, steps, tokens, cost, the database checks, what the agent claimed, `human_like` (`true`, `false`, or `null` if there was nothing to check) with the offending steps, final result |
 | `steps.jsonl` | one line per model step: what it said, what it did, what came back |
 | `screenshots/` | the screenshots the agent looked at |
 | `foodgo-server.log` | FoodGO's own log |
@@ -47,6 +51,7 @@ Result of a run is `PASS`, `FAIL` or `SKIPPED` (for example no key yet, or Dar L
 
 - **Browser lock:** it blocks page navigation to anything but FoodGO (other sites, other ports, IP addresses, `file:` pages). Images and background requests (for example map tiles) are not filtered.
 - **Code the agent writes:** browser-use 1.0 drives the browser by writing small Python snippets and running them on this computer. Run the robot only on a machine and an account you are happy to let it use.
+- **Human-like check:** it matches known patterns (`.click()`, setting `.value`, focusing a field by code, web requests from Python and so on). Unusual code can fool it, so `true` means "no shortcut found", not proof.
 - **Cost:** it is read after the run, not during it. The step limit and the time limit are what keep the cost small. A run that costs more than the cost limit is marked `FAIL`. If browser-use does not know the model's price, the cost is "unknown" and the run is marked `FAIL` until you give prices in `.env`.
 - **Time limit** covers the whole run, browser start and stop included.
 - **Screenshots** exist only when the agent chose to take them. A run with none is not a failure.

@@ -6,6 +6,7 @@ import argparse
 import sys
 
 from .goals import GOALS
+from .human_check import describe
 from .runner import run_goal
 from .settings import load_settings
 
@@ -32,6 +33,8 @@ def main() -> int:
     if "verdict" in d:
         for c in d["verdict"]["checks"]:
             print(f"  [{'PASS' if c['passed'] else 'FAIL'}] {c['name']}: {c['detail']}")
+    for line in describe(d):
+        print(f"  {line}")
     print(f"  steps={d.get('steps')} time={d.get('duration_seconds')}s cost={d.get('cost_usd')}")
     print(f"  saved in {report.run_dir}")
     return {"PASS": 0, "FAIL": 1}.get(report.outcome, 2)

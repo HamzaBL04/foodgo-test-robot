@@ -1,10 +1,11 @@
-"""Step 1, live: the real model drives a real browser. Costs money, so it is skipped without a key."""
+"""Step 1, live: the real model drives a real browser. Costs money: it runs only with `pytest -m live`, and needs a key."""
 
 from datetime import datetime, timezone
 
 import pytest
 
 from robot.goals import ORDER_DAR_LELLA
+from robot.human_check import describe
 from robot.runner import run_goal
 from robot.settings import load_settings
 
@@ -19,6 +20,8 @@ pytestmark = [
 ]
 
 
-def test_yasmine_orders_one_dish_from_dar_lella_paying_cash():
+def test_yasmine_orders_one_dish_from_dar_lella_paying_cash(capsys):
     report = run_goal(ORDER_DAR_LELLA, settings)
+    with capsys.disabled():  # always show it, also when the test passes
+        print("\n" + "\n".join(describe(report.data)))
     assert report.outcome == "PASS", f"{report.reasons} (see {report.run_dir})"
