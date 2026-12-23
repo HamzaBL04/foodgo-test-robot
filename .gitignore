@@ -1,0 +1,24 @@
+# Secrets: never commit these
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Run output (steps, screenshots, run.json) and test databases
+runs/
+screenshots/
+test-data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+
+# Editors / OS
+.vscode/
+.idea/
+Thumbs.db
