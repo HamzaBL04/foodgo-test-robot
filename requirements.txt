@@ -1,0 +1,5 @@
+browser-use==1.0.12
+pytest>=9
+python-dotenv>=1.0
+# Windows has no system time zone database; needed for Africa/Tunis
+tzdata
