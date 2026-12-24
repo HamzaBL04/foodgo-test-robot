@@ -24,4 +24,8 @@ def test_yasmine_orders_one_dish_from_dar_lella_paying_cash(capsys):
     report = run_goal(ORDER_DAR_LELLA, settings)
     with capsys.disabled():  # always show it, also when the test passes
         print("\n" + "\n".join(describe(report.data)))
+        if report.outcome == "ERROR":
+            print("ERROR: " + "; ".join(report.reasons))
+    if report.outcome == "ERROR":  # the model provider failed: neither a pass nor a robot failure
+        pytest.skip("ERROR: " + "; ".join(report.reasons))
     assert report.outcome == "PASS", f"{report.reasons} (see {report.run_dir})"

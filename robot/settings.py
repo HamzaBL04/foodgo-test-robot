@@ -29,6 +29,7 @@ class Settings:
     max_steps: int
     time_limit_s: int
     cost_limit_usd: float
+    max_requests_per_minute: int  # calls to the model, retries included; 0 = no pacing
     headless: bool
 
     @property
@@ -54,5 +55,6 @@ def load_settings() -> Settings:
         max_steps=int(os.environ.get("MAX_STEPS", "30")),
         time_limit_s=int(os.environ.get("TIME_LIMIT_SECONDS", "300")),
         cost_limit_usd=float(os.environ.get("COST_LIMIT_USD", "0.50")),
+        max_requests_per_minute=int(os.environ.get("MAX_REQUESTS_PER_MINUTE") or "12"),
         headless=os.environ.get("HEADLESS", "0") == "1",
     )

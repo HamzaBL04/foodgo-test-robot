@@ -22,9 +22,10 @@ class Check:
 class Verdict:
     passed: bool
     checks: list[Check] = field(default_factory=list)
+    new_orders: int | None = None  # how many orders appeared during the run
 
     def to_dict(self) -> dict:
-        return {"passed": self.passed, "checks": [asdict(c) for c in self.checks]}
+        return {"passed": self.passed, "new_orders": self.new_orders, "checks": [asdict(c) for c in self.checks]}
 
     def summary(self) -> str:
         return "\n".join(f"[{'PASS' if c.passed else 'FAIL'}] {c.name}: {c.detail}" for c in self.checks)
@@ -58,7 +59,7 @@ def verify_one_cash_order(db_path: Path, before: set[str], *, phone: str, restau
     try:
         new = [r for r in conn.execute("SELECT * FROM orders ORDER BY created_at") if r["order_id"] not in before]
         if not add("exactly one new order in the whole database", len(new) == 1, f"{len(new)} new order(s)"):
-            return Verdict(False, checks)
+            return Verdict(False, checks, new_orders=len(new))
         order = new[0]
         oid = order["order_id"]
 
@@ -97,4 +98,4 @@ def verify_one_cash_order(db_path: Path, before: set[str], *, phone: str, restau
                 f"{pays[0]['amount_millimes']} vs {order['total_millimes']}")
     finally:
         conn.close()
-    return Verdict(all(c.passed for c in checks), checks)
+    return Verdict(all(c.passed for c in checks), checks, new_orders=len(new))

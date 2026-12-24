@@ -1,17 +1,11 @@
 """The human-like checker, tested on code real runs produced. No AI, no browser, no FoodGO."""
 
 import json
-from contextlib import nullcontext
-from types import SimpleNamespace
 
 import pytest
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
 
-from robot import runner
-from robot.goals import Goal
 from robot.human_check import check_human_like, describe, find_shortcuts
-from robot.oracle import Check, Verdict
-from robot.settings import load_settings
 
 
 def cell(code, tool="python", arg="code"):
@@ -151,26 +145,9 @@ def test_printed_lines_name_the_step_and_are_plain_ascii():
 
 @pytest.mark.parametrize("db_says", [True, False])
 @pytest.mark.parametrize("code,human", [("""js("b.click()")""", False), ("click_at_xy(1, 2)", True)])
-def test_only_the_database_decides_pass_or_fail(monkeypatch, tmp_path, db_says, code, human):
+def test_human_like_never_changes_the_outcome(fake_run, db_says, code, human):
     """A whole run with a fake agent and a fake FoodGO: human_like is saved, the outcome follows the database."""
-
-    async def fake_agent(goal, settings, run_dir):
-        return SimpleNamespace(
-            status="completed", success=True, text="done", error=None, steps=1, usage={}, cost_usd=0.01, messages=[cell(code)]
-        )
-
-    monkeypatch.setenv("GOOGLE_API_KEY", "fake")
-    monkeypatch.setattr(runner, "_run_agent", fake_agent)
-    monkeypatch.setattr(runner, "FoodGoServer", lambda *a, **k: SimpleNamespace(fresh=nullcontext))
-    monkeypatch.setattr(runner, "foodgo_is_untouched", lambda s: [])
-    monkeypatch.setattr(runner, "snapshot_order_ids", lambda db: set())
-    settings = load_settings()
-    object.__setattr__(settings, "runs_dir", tmp_path)
-    goal = Goal("fake", "fake", lambda s: "", lambda now: None, lambda db, before: Verdict(db_says, [Check("order", db_says)]))
-
-    report = runner.run_goal(goal, settings)
-
-    saved = json.loads((report.run_dir / "run.json").read_text(encoding="utf-8"))
+    saved = fake_run(messages=[cell(code)], passed=db_says, new_orders=1)
     assert saved["outcome"] == ("PASS" if db_says else "FAIL")
     assert saved["human_like"] is human
     assert [s["step"] for s in saved["not_human_steps"]] == ([] if human else [1])

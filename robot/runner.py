@@ -15,9 +15,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .foodgo_server import FoodGoServer, foodgo_is_untouched
+from .gemini import ModelCalls, PacedClient, gemini_model
 from .goals import Goal
 from .human_check import check_human_like, unknown
 from .oracle import Verdict, snapshot_order_ids
+from .outcome import Facts, decide
 from .recording import save_transcript
 from .settings import Settings
 
@@ -28,7 +30,7 @@ _OVERHEAD_S = 40
 @dataclass
 class RunReport:
     run_dir: Path
-    outcome: str  # PASS | FAIL | SKIPPED
+    outcome: str  # PASS | FAIL | ERROR | SKIPPED (see outcome.py)
     reasons: list[str]
     data: dict
 
@@ -45,8 +47,8 @@ def _cost_usd(result, settings: Settings) -> tuple[float | None, str]:
     return None, "unknown (model price not known; set PRICE_INPUT_PER_MTOK and PRICE_OUTPUT_PER_MTOK in .env)"
 
 
-async def _run_agent(goal: Goal, settings: Settings, run_dir: Path):
-    from browser_use import Agent, Browser, ChatGoogle  # after settings: telemetry is already off
+async def _run_agent(goal: Goal, settings: Settings, run_dir: Path, calls: ModelCalls):
+    from browser_use import Agent, Browser  # after settings: telemetry is already off
 
     browser = Browser(
         "chromium",
@@ -54,19 +56,20 @@ async def _run_agent(goal: Goal, settings: Settings, run_dir: Path):
         allowed_domains=[settings.base_url],  # only FoodGO
         block_ip_addresses=True,
     )
-    agent = Agent(
-        goal.task(settings),
-        ChatGoogle(settings.model),
-        browser=browser,
-        workspace=run_dir / "workspace",
-        judge=False,  # the agent never grades itself; the database does
-        web_search=False,
-    )
-    loop_limit = max(30, settings.time_limit_s - _OVERHEAD_S)
-    # Outer limit covers browser start and stop too, which the agent's own timeout does not.
-    return await asyncio.wait_for(
-        agent.run(max_steps=settings.max_steps, timeout=loop_limit), timeout=settings.time_limit_s
-    )
+    async with PacedClient(calls) as client:
+        agent = Agent(
+            goal.task(settings),
+            gemini_model(settings.model, client),
+            browser=browser,
+            workspace=run_dir / "workspace",
+            judge=False,  # the agent never grades itself; the database does
+            web_search=False,
+        )
+        loop_limit = max(30, settings.time_limit_s - _OVERHEAD_S)
+        # Outer limit covers browser start and stop too, which the agent's own timeout does not.
+        return await asyncio.wait_for(
+            agent.run(max_steps=settings.max_steps, timeout=loop_limit), timeout=settings.time_limit_s
+        )
 
 
 def run_goal(goal: Goal, settings: Settings) -> RunReport:
@@ -84,14 +87,15 @@ def run_goal(goal: Goal, settings: Settings) -> RunReport:
             "max_steps": settings.max_steps,
             "time_seconds": settings.time_limit_s,
             "cost_usd": settings.cost_limit_usd,
+            "model_requests_per_minute": settings.max_requests_per_minute,
         },
         "allowed_site": settings.base_url,
     }
 
-    def finish(outcome: str, reasons: list[str]) -> RunReport:
+    def finish(outcome: str, reasons: list[str], notes: list[str] | None = None) -> RunReport:
         if "human_like" not in data:
             data.update(unknown("no recorded steps to check"))
-        data.update(outcome=outcome, reasons=reasons, finished_at=datetime.now(timezone.utc).isoformat())
+        data.update(outcome=outcome, reasons=reasons, notes=notes or [], finished_at=datetime.now(timezone.utc).isoformat())
         (run_dir / "run.json").write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
         return RunReport(run_dir, outcome, reasons, data)
 
@@ -103,26 +107,31 @@ def run_goal(goal: Goal, settings: Settings) -> RunReport:
         return finish("FAIL", [f"FoodGO folder already has changes before the run: {dirty[:3]}"])
 
     server = FoodGoServer(settings, log_path=run_dir / "foodgo-server.log")
-    reasons: list[str] = []
+    problems: list[str] = []
+    status: str | None = None
     result = None
+    calls = ModelCalls(settings.max_requests_per_minute)
     started = time.monotonic()
     try:
         with server.fresh():
             before = snapshot_order_ids(settings.db_path)
             data["orders_before"] = len(before)
             try:
-                result = asyncio.run(_run_agent(goal, settings, run_dir))
+                result = asyncio.run(_run_agent(goal, settings, run_dir, calls))
             except asyncio.TimeoutError:
-                reasons.append(f"time limit ({settings.time_limit_s}s) reached")
+                status = "timeout"
             except Exception as e:  # the agent library failed; the database still gets its say
-                reasons.append(f"agent crashed: {type(e).__name__}: {str(e)[:300]}")
+                problems.append(f"agent crashed: {type(e).__name__}: {str(e)[:300]}")
             verdict: Verdict = goal.verify(settings.db_path, before)
     except Exception as e:
         return finish("FAIL", [f"could not run FoodGO: {type(e).__name__}: {str(e)[:300]}"])
     data["duration_seconds"] = round(time.monotonic() - started, 1)
+    data["model_calls"] = calls.to_dict()
 
     # What the agent said is recorded, but never used to decide anything.
+    cost: float | None = None
     if result is not None:
+        status = result.status
         cost, cost_source = _cost_usd(result, settings)
         data.update(
             agent_status=result.status,
@@ -136,21 +145,28 @@ def run_goal(goal: Goal, settings: Settings) -> RunReport:
         )
         # Real mouse and keyboard, or code? Recorded and printed only: it never adds a reason to fail.
         data.update(check_human_like(result.messages))
-        if result.status in ("max_steps", "timeout") or result.steps >= settings.max_steps:
-            reasons.append(f"step or time limit reached (agent status: {result.status}, {result.steps} steps)")
-        if result.status == "error":
-            reasons.append(f"agent error: {result.error}")
-        if cost is None:
-            reasons.append("cost unknown, so the cost limit could not be checked")
-        elif cost > settings.cost_limit_usd:
-            reasons.append(f"cost limit passed: ${cost:.3f} > ${settings.cost_limit_usd:.2f}")
-        if result.success is True and not verdict.passed:
-            reasons.append("agent said it succeeded, but the database disagrees")
 
     data["verdict"] = verdict.to_dict()
-    if not verdict.passed:
-        reasons.insert(0, "database check failed: " + "; ".join(c.name for c in verdict.checks if not c.passed))
     if dirty := foodgo_is_untouched(settings):
-        reasons.append(f"FoodGO folder was changed: {dirty[:3]}")
+        problems.append(f"FoodGO folder was changed: {dirty[:3]}")
     data["foodgo_untouched"] = not dirty
-    return finish("PASS" if not reasons else "FAIL", reasons)
+    return finish(
+        *decide(
+            Facts(
+                verdict_passed=verdict.passed,
+                failed_checks=[c.name for c in verdict.checks if not c.passed],
+                new_orders=verdict.new_orders,
+                max_steps=settings.max_steps,
+                time_limit_s=settings.time_limit_s,
+                cost_limit_usd=settings.cost_limit_usd,
+                status=status,
+                agent_error=result.error if result else None,
+                agent_success=result.success if result else None,
+                steps=result.steps if result else None,
+                cost_known=result is None or cost is not None,
+                cost_usd=cost,
+                provider_errors=calls.errors,
+                other_failures=problems,
+            )
+        )
+    )

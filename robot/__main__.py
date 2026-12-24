@@ -30,14 +30,19 @@ def main() -> int:
     print(f"\n{report.outcome}  {d['run_id']}")
     for r in report.reasons:
         print(f"  - {r}")
+    for n in d.get("notes", []):
+        print(f"  note: {n}")
     if "verdict" in d:
         for c in d["verdict"]["checks"]:
             print(f"  [{'PASS' if c['passed'] else 'FAIL'}] {c['name']}: {c['detail']}")
     for line in describe(d):
         print(f"  {line}")
     print(f"  steps={d.get('steps')} time={d.get('duration_seconds')}s cost={d.get('cost_usd')}")
+    if "model_calls" in d:
+        m = d["model_calls"]
+        print(f"  model calls={m['calls']} waited={m['paced_wait_seconds']}s provider errors={m['provider_errors'] or 'none'}")
     print(f"  saved in {report.run_dir}")
-    return {"PASS": 0, "FAIL": 1}.get(report.outcome, 2)
+    return {"PASS": 0, "FAIL": 1, "ERROR": 3}.get(report.outcome, 2)  # 2 = SKIPPED
 
 
 if __name__ == "__main__":
