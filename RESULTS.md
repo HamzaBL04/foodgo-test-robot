@@ -7,7 +7,7 @@ A run is "completed" when it ended in PASS or FAIL. ERROR and SKIPPED runs are s
 
 | | Passed, out of completed runs | Runs that ended in ERROR | Human-like, out of the passes |
 |---|---|---|---|
-| Before: JavaScript clicks allowed | 3 of 3 | 1 (plus 1 SKIPPED) | 0 of 3 |
+| Before: JavaScript clicks allowed | 3 of 3 | 1 (plus 1 SKIPPED), see the doubt about 15:56 below | 0 of 3 |
 | After: real mouse and keyboard only | 1 of 1 | 2 | 1 of 1 |
 
 **One completed run is too few to speak of a success rate for "After".** More runs are needed.
@@ -25,6 +25,7 @@ A run is "completed" when it ended in PASS or FAIL. ERROR and SKIPPED runs are s
 | 2026-12-23 16:20 | gemini-3.5-flash-lite | PASS | 10 | 94.9 s | $0.0147 | no | 2, 3, 5, 6, 7, 8, 9 |
 
 - **Why 15:56 is an ERROR:** Google's free daily quota ran out (error 429, limit of 20 requests per day), so the agent stopped before placing an order. The database showed 0 new orders.
+- **Doubt about 15:56:** it probably ran out of time as well. Judging by file times, the agent worked for about 778 seconds, and browser-use cuts it off at about 774. By our rule a time limit is a FAIL, which would make "Before" 3 of 4 completed runs passed and 0 ERROR. The saved `run.json` does not record the agent's own time, so this cannot be proven, and the table shows what the rule gives on the saved facts. New runs save `agent_seconds` and `time_limit_hit`.
 - **Why 15:37 is not counted:** there was no Google key yet, so the agent never ran.
 - **What the 3 passes prove:** FoodGO accepts the order. They do not prove that a customer can click every button, because a hidden or covered button still "works" when JavaScript clicks it.
 

@@ -96,6 +96,7 @@ LIMITS = {
     "steps": dict(steps=50),
     "max_steps status": dict(status="max_steps"),
     "time": dict(status="timeout"),
+    "time, other status": dict(time_limit_hit=True),
     "cost": dict(cost_usd=1.5),
     "cost unknown": dict(cost_known=False, cost_usd=None),
     "FoodGO changed": dict(other_failures=["FoodGO folder was changed"]),
@@ -143,6 +144,26 @@ def test_run_that_hits_the_time_limit_during_an_outage(fake_run, how):
     saved = fake_run(passed=False, new_orders=0, provider_errors=["503", "503"], **how)
     assert saved["outcome"] == "FAIL"
     assert any("time limit (900s) reached; the model provider was failing too (503 x2)" in r for r in saved["reasons"])
+
+
+@pytest.mark.parametrize(
+    "ending",
+    [
+        dict(status="completed", success=False, passed=False, new_orders=0),
+        dict(status="error", error=BUSY_503, passed=False, new_orders=0),  # not ERROR: the time limit wins
+        dict(status="completed", success=True, passed=True, new_orders=1),
+    ],
+    ids=["gave up", "503 on the last answer", "correct order"],
+)
+def test_time_limit_is_seen_when_browser_use_forced_a_last_answer(fake_run, ending):
+    """browser-use reports such a run as completed or error, never as timeout. Limit 900 s: it cuts off at 774 s."""
+    saved = fake_run(provider_errors=["503"] * 4, duration_s=790, **ending)
+    assert (saved["outcome"], saved["time_limit_hit"], saved["agent_seconds"]) == ("FAIL", True, 790)
+    assert any("time limit (900s) reached; the model provider was failing too (503 x4)" in r for r in saved["reasons"])
+
+
+def test_a_long_run_inside_the_time_limit_is_not_a_timeout(fake_run):
+    assert fake_run(passed=True, new_orders=1, duration_s=770)["outcome"] == "PASS"
 
 
 def test_run_where_the_agent_crashes_is_fail(fake_run):

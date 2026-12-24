@@ -57,6 +57,8 @@ A run that reaches the time limit while the provider was failing stays `FAIL`, a
 - **Quota (429):** never retried. A used-up daily quota does not come back in a minute, and Google's client cannot tell it from the per-minute limit.
 - **Pacing:** calls start at least 60 / `MAX_REQUESTS_PER_MINUTE` seconds apart (default 12 per minute, so 5 seconds), retries included. This keeps a run under Google's free limit of 15 per minute for `gemini-3.5-flash-lite`. Set it lower if your model's limit is lower; 0 turns it off. The waiting counts toward the time limit.
 
+The agent itself gets a bit less than the time limit: browser start and stop are included, and browser-use keeps the last part for a final answer. With 900 seconds the agent is cut off after about 774.
+
 ## What a run saves (`runs/<run id>/`)
 
 | File | What it is |

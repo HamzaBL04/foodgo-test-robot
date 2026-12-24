@@ -40,7 +40,7 @@ def fake_run(monkeypatch, tmp_path):
                 calls.failed(what)
             if raises:
                 raise raises
-            facts = dict(status="completed", success=None, text="", error=None, steps=1, usage={}, cost_usd=0.01, messages=[])
+            facts = dict(status="completed", success=None, text="", error=None, steps=1, usage={}, cost_usd=0.01, messages=[], duration_s=60)
             return SimpleNamespace(**{**facts, **result})
 
         monkeypatch.setenv("GOOGLE_API_KEY", "fake")

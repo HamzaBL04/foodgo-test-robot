@@ -13,6 +13,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 from .foodgo_server import FoodGoServer, foodgo_is_untouched
 from .gemini import ModelCalls, PacedClient, gemini_model
@@ -47,6 +48,22 @@ def _cost_usd(result, settings: Settings) -> tuple[float | None, str]:
     return None, "unknown (model price not known; set PRICE_INPUT_PER_MTOK and PRICE_OUTPUT_PER_MTOK in .env)"
 
 
+def _agent_time_s(settings: Settings) -> int:
+    return max(30, settings.time_limit_s - _OVERHEAD_S)
+
+
+def _time_ran_out(result, settings: Settings) -> bool:
+    """True when browser-use cut the agent off because of the time limit.
+
+    A little before its limit, browser-use stops the work and asks once for a final answer. That run can still end as
+    "completed" or "error", so the status alone does not tell. No normal model call or browser action runs past that point.
+    """
+    from browser_use.agent.loop import Session
+
+    cut_off = Session.delivery_at(SimpleNamespace(timeout_s=_agent_time_s(settings)))  # browser-use's own formula
+    return result.duration_s >= cut_off
+
+
 async def _run_agent(goal: Goal, settings: Settings, run_dir: Path, calls: ModelCalls):
     from browser_use import Agent, Browser  # after settings: telemetry is already off
 
@@ -65,10 +82,9 @@ async def _run_agent(goal: Goal, settings: Settings, run_dir: Path, calls: Model
             judge=False,  # the agent never grades itself; the database does
             web_search=False,
         )
-        loop_limit = max(30, settings.time_limit_s - _OVERHEAD_S)
         # Outer limit covers browser start and stop too, which the agent's own timeout does not.
         return await asyncio.wait_for(
-            agent.run(max_steps=settings.max_steps, timeout=loop_limit), timeout=settings.time_limit_s
+            agent.run(max_steps=settings.max_steps, timeout=_agent_time_s(settings)), timeout=settings.time_limit_s
         )
 
 
@@ -135,6 +151,8 @@ def run_goal(goal: Goal, settings: Settings) -> RunReport:
         cost, cost_source = _cost_usd(result, settings)
         data.update(
             agent_status=result.status,
+            agent_seconds=round(result.duration_s, 1),  # without starting FoodGO and the browser
+            time_limit_hit=_time_ran_out(result, settings),
             agent_claim={"success": result.success, "text": (result.text or "")[:2000]},
             agent_error=result.error,
             steps=result.steps,
@@ -160,6 +178,7 @@ def run_goal(goal: Goal, settings: Settings) -> RunReport:
                 time_limit_s=settings.time_limit_s,
                 cost_limit_usd=settings.cost_limit_usd,
                 status=status,
+                time_limit_hit=data.get("time_limit_hit", False),
                 agent_error=result.error if result else None,
                 agent_success=result.success if result else None,
                 steps=result.steps if result else None,

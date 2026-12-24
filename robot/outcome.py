@@ -31,6 +31,7 @@ class Facts:
     time_limit_s: int
     cost_limit_usd: float
     status: str | None = None  # browser-use: completed | error | timeout | max_steps; None = no result
+    time_limit_hit: bool = False  # the time ran out, whatever the status says (see runner.py)
     agent_error: str | None = None
     agent_success: bool | None = None  # what the agent claims; only used to point out a contradiction
     steps: int | None = None
@@ -64,7 +65,7 @@ def decide(f: Facts) -> tuple[str, list[str], list[str]]:
     database = [] if f.verdict_passed else ["database check failed: " + "; ".join(f.failed_checks)]
 
     stop = list(f.other_failures)
-    if f.status == "timeout":
+    if f.status == "timeout" or f.time_limit_hit:
         text = f"time limit ({f.time_limit_s}s) reached"
         if f.provider_errors:
             text += f"; the model provider was failing too ({_count(f.provider_errors)})"
